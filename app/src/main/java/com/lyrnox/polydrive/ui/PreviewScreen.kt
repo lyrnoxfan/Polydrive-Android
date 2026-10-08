@@ -1,6 +1,9 @@
 package com.lyrnox.polydrive.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -18,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -57,6 +62,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -74,8 +80,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val activity = ctx as? Activity
     var url by remember(file.id) { mutableStateOf<String?>(null) }
     var err by remember(file.id) { mutableStateOf<String?>(null) }
+    var fullscreen by remember { mutableStateOf(false) }
     val kind = mimeKindOf(file.name, file.mime)
 
     LaunchedEffect(file.id) {
@@ -84,6 +92,30 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
         } catch (e: Exception) {
             err = e.message
         }
+    }
+
+    fun setFullscreen(v: Boolean) {
+        fullscreen = v
+        activity?.requestedOrientation = if (v) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    val u = url
+    // 全屏播放：覆盖整个屏幕，强制横屏，返回键先退出全屏
+    if (fullscreen && u != null && kind == MimeKind.VIDEO) {
+        BackHandler { setFullscreen(false) }
+        DisposableEffect(Unit) {
+            onDispose {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            VideoPlayer(u, fullscreen = true, onToggleFullscreen = { setFullscreen(false) })
+        }
+        return
     }
 
     GradientBackground {
@@ -109,7 +141,6 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
                 modifier = Modifier.padding(pad).fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                val u = url
                 when {
                     err != null -> Text(
                         "预览失败: $err",
@@ -127,7 +158,11 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxSize().padding(16.dp),
                         contentScale = ContentScale.Fit,
                     )
-                    kind == MimeKind.VIDEO -> VideoPlayer(u)
+                    kind == MimeKind.VIDEO -> VideoPlayer(
+                        u,
+                        fullscreen = false,
+                        onToggleFullscreen = { setFullscreen(true) },
+                    )
                     kind == MimeKind.AUDIO -> AudioPlayer(u, file.name)
                     else -> Text("该格式不支持预览", color = Sub)
                 }
@@ -163,7 +198,11 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
 @Composable
 private fun rememberPlayer(ctx: Context, url: String): ExoPlayer {
     val player = remember(url) {
-        ExoPlayer.Builder(ctx).build().apply {
+        // 启播更快：首屏缓冲降到 1 秒
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 30_000, 1_000, 2_000)
+            .build()
+        ExoPlayer.Builder(ctx).setLoadControl(loadControl).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             playWhenReady = true
@@ -176,7 +215,7 @@ private fun rememberPlayer(ctx: Context, url: String): ExoPlayer {
 }
 
 @Composable
-private fun VideoPlayer(url: String) {
+private fun VideoPlayer(url: String, fullscreen: Boolean, onToggleFullscreen: () -> Unit) {
     val ctx = LocalContext.current
     val player = rememberPlayer(ctx, url)
     var playing by remember { mutableStateOf(false) }
@@ -226,10 +265,9 @@ private fun VideoPlayer(url: String) {
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(20.dp))
+        modifier = (if (fullscreen) Modifier.fillMaxSize()
+        else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            .clip(RoundedCornerShape(if (fullscreen) 0.dp else 20.dp))
             .background(Color(0xFF0F1E33))
             .clickable { if (errMsg == null) showControls = !showControls },
         contentAlignment = Alignment.Center,
@@ -362,6 +400,16 @@ private fun VideoPlayer(url: String) {
                         modifier = Modifier.size(40.dp),
                     ) {
                         Icon(Icons.Filled.Forward10, "前进10秒", tint = Color.White)
+                    }
+                    IconButton(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            if (fullscreen) "退出全屏" else "全屏",
+                            tint = Color.White,
+                        )
                     }
                 }
             }
