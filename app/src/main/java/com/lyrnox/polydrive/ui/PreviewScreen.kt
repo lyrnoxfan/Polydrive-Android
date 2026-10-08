@@ -1,7 +1,10 @@
 package com.lyrnox.polydrive.ui
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,16 +44,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.lyrnox.polydrive.data.FileItem
@@ -166,15 +179,194 @@ private fun rememberPlayer(ctx: Context, url: String): ExoPlayer {
 private fun VideoPlayer(url: String) {
     val ctx = LocalContext.current
     val player = rememberPlayer(ctx, url)
-    AndroidView(
-        factory = { c ->
-            PlayerView(c).apply {
-                this.player = player
-                useController = true
+    var playing by remember { mutableStateOf(false) }
+    var buffering by remember { mutableStateOf(true) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var position by remember { mutableLongStateOf(0L) }
+    var buffered by remember { mutableLongStateOf(0L) }
+    var showControls by remember { mutableStateOf(true) }
+    var seeking by remember { mutableStateOf(false) }
+    var seekPos by remember { mutableLongStateOf(0L) }
+    var errMsg by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) {
+                    duration = player.duration.coerceAtLeast(0L)
+                    buffering = false
+                }
             }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+            override fun onPlayerError(e: PlaybackException) {
+                errMsg = e.message
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(playing, seeking) {
+        while (playing && !seeking) {
+            position = player.currentPosition
+            buffered = player.bufferedPosition
+            delay(500)
+        }
+    }
+
+    // 播放中 3 秒无操作自动隐藏控制条
+    LaunchedEffect(showControls, playing) {
+        if (showControls && playing) {
+            delay(3000)
+            showControls = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF0F1E33))
+            .clickable { if (errMsg == null) showControls = !showControls },
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(
+            factory = { c ->
+                PlayerView(c).apply {
+                    this.player = player
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (buffering && errMsg == null) {
+            CircularProgressIndicator(color = Color.White)
+        }
+
+        // 暂停时中央大播放键
+        if (!playing && !buffering && errMsg == null && showControls) {
+            IconButton(
+                onClick = { player.play() },
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.92f)),
+            ) {
+                Icon(Icons.Filled.PlayArrow, "播放", tint = Blue, modifier = Modifier.size(40.dp))
+            }
+        }
+
+        errMsg?.let { msg ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(16.dp),
+            ) {
+                Text("播放失败", color = Color.White, fontWeight = FontWeight.Bold)
+                if (!msg.isNullOrBlank()) {
+                    Text(
+                        msg,
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    errMsg = null
+                    player.seekTo(0)
+                    player.prepare()
+                    player.play()
+                }) { Text("重试") }
+            }
+        }
+
+        // 底部控制条
+        if (showControls && errMsg == null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)),
+                        ),
+                    )
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 24.dp, bottom = 8.dp),
+            ) {
+                val shownPos = if (seeking) seekPos else position
+                val durF = duration.toFloat().coerceAtLeast(1f)
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // 缓冲进度底条
+                    LinearProgressIndicator(
+                        progress = {
+                            (buffered.toFloat() / durF).coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = Color.White.copy(alpha = 0.35f),
+                        trackColor = Color.Transparent,
+                    )
+                    Slider(
+                        value = shownPos.toFloat().coerceIn(0f, durF),
+                        onValueChange = { seeking = true; seekPos = it.toLong() },
+                        onValueChangeFinished = {
+                            player.seekTo(seekPos)
+                            position = seekPos
+                            seeking = false
+                        },
+                        valueRange = 0f..durF,
+                        enabled = duration > 0,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Blue,
+                            inactiveTrackColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(fmtMs(shownPos), color = Color.White, fontSize = 12.sp)
+                    Text(" / ", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Text(fmtMs(duration), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(Icons.Filled.Replay10, "后退10秒", tint = Color.White)
+                    }
+                    IconButton(
+                        onClick = { if (player.isPlaying) player.pause() else player.play() },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playing) "暂停" else "播放",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { player.seekTo(player.currentPosition + 10_000) },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(Icons.Filled.Forward10, "前进10秒", tint = Color.White)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun fmtMs(ms: Long): String {

@@ -11,8 +11,8 @@ android {
         applicationId = "com.lyrnox.polydrive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         // 注意: 密码直接 baked 进 APK（用户明确要求免登录）。
         // APK 和本仓库必须保持私有，不得公开或转发。
         buildConfigField("String", "PD_SERVER", "\"https://polydrive.lyrnox.com\"")
