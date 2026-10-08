@@ -101,8 +101,14 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
     }
 
     val u = url
+    // 播放器上提到预览页：全屏/退出全屏不重建播放器，播放不中断、不重新缓冲
+    val videoPlayer: ExoPlayer? = if (u != null && kind == MimeKind.VIDEO) {
+        rememberPlayer(ctx, u)
+    } else null
+
     // 全屏播放：覆盖整个屏幕，强制横屏，返回键先退出全屏
-    if (fullscreen && u != null && kind == MimeKind.VIDEO) {
+    val vp = videoPlayer
+    if (fullscreen && vp != null) {
         BackHandler { setFullscreen(false) }
         DisposableEffect(Unit) {
             onDispose {
@@ -113,7 +119,7 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            VideoPlayer(u, fullscreen = true, onToggleFullscreen = { setFullscreen(false) })
+            VideoPlayer(vp, fullscreen = true, onToggleFullscreen = { setFullscreen(false) })
         }
         return
     }
@@ -158,11 +164,18 @@ fun PreviewScreen(file: FileItem, vm: DriveViewModel, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxSize().padding(16.dp),
                         contentScale = ContentScale.Fit,
                     )
-                    kind == MimeKind.VIDEO -> VideoPlayer(
-                        u,
-                        fullscreen = false,
-                        onToggleFullscreen = { setFullscreen(true) },
-                    )
+                    kind == MimeKind.VIDEO -> {
+                        val p = videoPlayer
+                        if (p != null) {
+                            VideoPlayer(
+                                p,
+                                fullscreen = false,
+                                onToggleFullscreen = { setFullscreen(true) },
+                            )
+                        } else {
+                            CircularProgressIndicator(color = Blue)
+                        }
+                    }
                     kind == MimeKind.AUDIO -> AudioPlayer(u, file.name)
                     else -> Text("该格式不支持预览", color = Sub)
                 }
@@ -215,9 +228,7 @@ private fun rememberPlayer(ctx: Context, url: String): ExoPlayer {
 }
 
 @Composable
-private fun VideoPlayer(url: String, fullscreen: Boolean, onToggleFullscreen: () -> Unit) {
-    val ctx = LocalContext.current
-    val player = rememberPlayer(ctx, url)
+private fun VideoPlayer(player: ExoPlayer, fullscreen: Boolean, onToggleFullscreen: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -229,6 +240,13 @@ private fun VideoPlayer(url: String, fullscreen: Boolean, onToggleFullscreen: ()
     var errMsg by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(player) {
+        // 全屏切换导致 UI 重建时，从播放器同步一份当前状态
+        playing = player.isPlaying
+        buffering = player.playbackState == Player.STATE_BUFFERING
+        duration = player.duration.coerceAtLeast(0L)
+        position = player.currentPosition
+        buffered = player.bufferedPosition
+        errMsg = player.playerError?.message
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
