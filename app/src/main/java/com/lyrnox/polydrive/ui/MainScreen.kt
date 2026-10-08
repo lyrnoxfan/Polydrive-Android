@@ -10,7 +10,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -19,11 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,16 +35,17 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(api: Api, onLogout: () -> Unit) {
+fun MainScreen(api: Api, onUnauthorized: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var preview by remember { mutableStateOf<FileItem?>(null) }
-    val scope = rememberCoroutineScope()
     val driveVm: DriveViewModel = viewModel(factory = remember(api) { DriveVMFactory(api) })
     val beVm: BackendsViewModel = viewModel(factory = remember(api) { BeVMFactory(api) })
 
+    val appCtx = LocalContext.current.applicationContext
     LaunchedEffect(api) {
-        driveVm.onUnauthorized = onLogout
-        beVm.onUnauthorized = onLogout
+        driveVm.onUnauthorized = onUnauthorized
+        beVm.onUnauthorized = onUnauthorized
+        driveVm.attach(appCtx)
     }
 
     val previewFile = preview
@@ -60,14 +60,6 @@ fun MainScreen(api: Api, onLogout: () -> Unit) {
             topBar = {
                 TopAppBar(
                     title = { Text("polydrive", fontWeight = FontWeight.ExtraBold) },
-                    actions = {
-                        TextButton(onClick = {
-                            scope.launch {
-                                api.logout()
-                                onLogout()
-                            }
-                        }) { Text("退出", color = Sub) }
-                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 )
             },

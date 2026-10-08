@@ -118,8 +118,14 @@ class BackendsViewModel(val api: Api) : ViewModel() {
     fun addTelegram(name: String, token: String, chatId: String, prio: Int) {
         viewModelScope.launch {
             try {
-                api.addTelegramBackend(name, token, chatId, prio)
-                notice = "添加成功（已有文件会自动补备份）"
+                val id = api.addTelegramBackend(name, token, chatId, prio)
+                val ok = try {
+                    api.checkBackend(id)
+                } catch (_: Exception) {
+                    false
+                }
+                notice = if (ok) "添加成功，连接正常 ✅（已有文件会自动补备份）"
+                else "已添加，但连接检查失败，请检查配置 ⚠️"
                 refresh()
             } catch (e: UnauthorizedException) {
                 onUnauthorized()
@@ -132,8 +138,14 @@ class BackendsViewModel(val api: Api) : ViewModel() {
     fun addWebdav(name: String, url: String, user: String, pass: String, prio: Int) {
         viewModelScope.launch {
             try {
-                api.addWebdavBackend(name, url, user, pass, prio)
-                notice = "添加成功（已有文件会自动补备份）"
+                val id = api.addWebdavBackend(name, url, user, pass, prio)
+                val ok = try {
+                    api.checkBackend(id)
+                } catch (_: Exception) {
+                    false
+                }
+                notice = if (ok) "添加成功，连接正常 ✅（已有文件会自动补备份）"
+                else "已添加，但连接检查失败，请检查配置 ⚠️"
                 refresh()
             } catch (e: UnauthorizedException) {
                 onUnauthorized()
@@ -185,7 +197,7 @@ fun BackendsPane(vm: BackendsViewModel) {
                             onClick = { showAdd = true },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = Blue.copy(alpha = 0.12f), contentColor = Blue),
-                        ) { Text("+ Telegram 机器人") }
+                        ) { Text("+ 添加存储后端") }
                     }
                     Spacer(Modifier.height(90.dp))
                 }

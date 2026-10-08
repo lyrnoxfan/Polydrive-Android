@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -160,12 +162,42 @@ fun FilesPane(vm: DriveViewModel, onPreview: (FileItem) -> Unit) {
                 }
             }
         }
-        FloatingActionButton(
-            onClick = { picker.launch(arrayOf("*/*")) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-            containerColor = Blue,
-        ) {
-            Icon(Icons.Filled.Add, "上传", tint = Color.White)
+        if (!vm.selectionMode) {
+            FloatingActionButton(
+                onClick = { picker.launch(arrayOf("*/*")) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+                containerColor = Blue,
+            ) {
+                Icon(Icons.Filled.Add, "上传", tint = Color.White)
+            }
+        } else {
+            // 多选模式底部操作条
+            GlassCard(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
+                    .padding(horizontal = 16.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { vm.selectAll() }) {
+                        Text("全选", color = Blue, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(
+                        onClick = { vm.downloadSelected(ctx) },
+                        enabled = vm.selection.isNotEmpty(),
+                    ) {
+                        Text(
+                            "⬇️ 下载选中(${vm.selection.size})",
+                            color = Blue,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    TextButton(onClick = { vm.clearSelection() }) {
+                        Text("取消", color = Sub)
+                    }
+                }
+            }
         }
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 90.dp))
     }
@@ -274,6 +306,13 @@ private fun Toolbar(vm: DriveViewModel, onNewFolder: () -> Unit, onBackupAll: ()
     ) {
         TextButton(onClick = onNewFolder) { Text("📁 新建文件夹", color = Blue, fontWeight = FontWeight.SemiBold) }
         TextButton(onClick = onBackupAll) { Text("☁️ 备份全部", color = Blue, fontWeight = FontWeight.SemiBold) }
+        TextButton(onClick = { vm.toggleSelectionMode() }) {
+            Text(
+                if (vm.selectionMode) "✖ 退出多选" else "☑️ 多选",
+                color = Blue,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         Spacer(Modifier.weight(1f))
         Box {
             TextButton(onClick = { sortOpen = true }) {
@@ -379,8 +418,24 @@ private fun ThumbBox(f: FileItem, vm: DriveViewModel, size: androidx.compose.ui.
 @Composable
 private fun FileRow(f: FileItem, vm: DriveViewModel, onMenu: () -> Unit, onPreview: (FileItem) -> Unit) {
     val kind = mimeKindOf(f.name, f.mime)
+    val sel = vm.selectionMode
     GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)) {
-        Row(Modifier.padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.clickable {
+                if (sel) vm.toggleSelect(f.id)
+                else if (kind == MimeKind.IMAGE || kind == MimeKind.VIDEO || kind == MimeKind.AUDIO) onPreview(f)
+                else onMenu()
+            }.padding(14.dp, 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (sel) {
+                Checkbox(
+                    checked = vm.selection.contains(f.id),
+                    onCheckedChange = { vm.toggleSelect(f.id) },
+                    colors = CheckboxDefaults.colors(checkedColor = Blue),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
             if (kind == MimeKind.IMAGE && f.singleChunkEverywhere) {
                 ThumbBox(f, vm, 44.dp)
             } else {
@@ -399,16 +454,14 @@ private fun FileRow(f: FileItem, vm: DriveViewModel, onMenu: () -> Unit, onPrevi
                     fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable {
-                        if (kind == MimeKind.IMAGE || kind == MimeKind.VIDEO || kind == MimeKind.AUDIO) onPreview(f)
-                        else onMenu()
-                    },
                 )
                 Text("${fmtSize(f.size)} · ${fmtTime(f.createdAt)}", color = Sub, fontSize = 12.sp)
                 ReplicaBadges(f)
             }
-            IconButton(onClick = onMenu) {
-                Icon(Icons.Filled.MoreVert, "操作", tint = Sub)
+            if (!sel) {
+                IconButton(onClick = onMenu) {
+                    Icon(Icons.Filled.MoreVert, "操作", tint = Sub)
+                }
             }
         }
     }
@@ -417,8 +470,10 @@ private fun FileRow(f: FileItem, vm: DriveViewModel, onMenu: () -> Unit, onPrevi
 @Composable
 private fun FileCard(f: FileItem, vm: DriveViewModel, onOpen: () -> Unit) {
     val kind = mimeKindOf(f.name, f.mime)
-    GlassCard(Modifier.clickable(onClick = onOpen)) {
-        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val sel = vm.selectionMode
+    GlassCard(Modifier.clickable(onClick = { if (sel) vm.toggleSelect(f.id) else onOpen() })) {
+        Box {
+            Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (kind == MimeKind.IMAGE && f.singleChunkEverywhere) {
                 ThumbBox(f, vm, 72.dp)
             } else {
@@ -430,9 +485,18 @@ private fun FileCard(f: FileItem, vm: DriveViewModel, onOpen: () -> Unit) {
                     Icon(iconFor(f.name, f.mime), f.name, tint = Blue, modifier = Modifier.size(36.dp))
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(f.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(fmtSize(f.size), fontSize = 10.sp, color = Sub)
+                Spacer(Modifier.height(6.dp))
+                Text(f.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(fmtSize(f.size), fontSize = 10.sp, color = Sub)
+            }
+            if (sel) {
+                Checkbox(
+                    checked = vm.selection.contains(f.id),
+                    onCheckedChange = { vm.toggleSelect(f.id) },
+                    colors = CheckboxDefaults.colors(checkedColor = Blue),
+                    modifier = Modifier.align(Alignment.TopStart).padding(2.dp),
+                )
+            }
         }
     }
 }

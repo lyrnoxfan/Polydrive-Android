@@ -44,6 +44,15 @@ class DriveViewModel(val api: Api) : ViewModel() {
     var notice by mutableStateOf<String?>(null)
 
     private val linkCache = mutableMapOf<String, String>()
+    private var linkPrefs: android.content.SharedPreferences? = null
+
+    /** 直链签名永久有效，持久化缓存，预览/缩略图免去每次请求 */
+    fun attach(ctx: Context) {
+        if (linkPrefs == null) {
+            linkPrefs = ctx.applicationContext.getSharedPreferences("pd_links", Context.MODE_PRIVATE)
+            linkPrefs!!.all.forEach { (k, v) -> if (v is String) linkCache[k] = v }
+        }
+    }
 
     val sortedFiles: List<FileItem>
         get() {
@@ -83,8 +92,13 @@ class DriveViewModel(val api: Api) : ViewModel() {
     }
 
     /** 取签名直链（带缓存） */
-    suspend fun linkFor(f: FileItem): String =
-        linkCache.getOrPut(f.id) { api.fileLink(f.id) }
+    suspend fun linkFor(f: FileItem): String {
+        linkCache[f.id]?.let { return it }
+        val url = api.fileLink(f.id)
+        linkCache[f.id] = url
+        linkPrefs?.edit()?.putString(f.id, url)?.apply()
+        return url
+    }
 
     // ---------------- 上传 ----------------
     fun upload(ctx: Context, uri: Uri) {
@@ -111,14 +125,17 @@ class DriveViewModel(val api: Api) : ViewModel() {
                     val bytes = readChunk(appCtx, uri, i * chunkSize, len)
                     var ok = false
                     var last = ""
-                    repeat(3) {
-                        if (ok) return@repeat
+                    var attempt = 0
+                    while (!ok && attempt < 3) {
                         try {
                             api.uploadChunk(init.token, i, bytes)
                             ok = true
+                        } catch (e: UnauthorizedException) {
+                            throw e // 401 直接上抛，触发重新登录
                         } catch (e: Exception) {
                             last = e.message ?: ""
-                            delay(1500)
+                            attempt++
+                            if (!ok && attempt < 3) delay(1500)
                         }
                     }
                     if (!ok) throw ApiException("分片 $i 上传失败: $last")
@@ -143,20 +160,35 @@ class DriveViewModel(val api: Api) : ViewModel() {
         }
     }
 
+    // ---------------- 多选 ----------------
+    var selectionMode by mutableStateOf(false)
+        private set
+    var selection by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    fun toggleSelectionMode() {
+        selectionMode = !selectionMode
+        if (!selectionMode) selection = emptySet()
+    }
+
+    fun toggleSelect(id: String) {
+        selection = if (selection.contains(id)) selection - id else selection + id
+    }
+
+    fun selectAll() {
+        selection = files.map { it.id }.toSet()
+    }
+
+    fun clearSelection() {
+        selectionMode = false
+        selection = emptySet()
+    }
+
     // ---------------- 下载 ----------------
     fun download(ctx: Context, f: FileItem) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val appCtx = ctx.applicationContext
-                val total = f.totalChunks.takeIf { it > 0 }
-                    ?: ((f.size + 32L * 1024 * 1024 - 1) / (32L * 1024 * 1024)).toInt().coerceAtLeast(1)
-                transfer = Transfer("下载 ${f.name}", 0f, "准备…")
-                openDownloadOutput(appCtx, f.name, f.mime).use { os ->
-                    for (i in 0 until total) {
-                        transfer = Transfer("下载 ${f.name}", i.toFloat() / total, "正在下载分片 ${i + 1}/$total")
-                        os.write(api.downloadChunk(f.sha256, i))
-                    }
-                }
+                downloadOne(ctx.applicationContext, f, "")
                 transfer = null
                 notice = "已保存到下载目录"
             } catch (e: UnauthorizedException) {
@@ -165,6 +197,44 @@ class DriveViewModel(val api: Api) : ViewModel() {
             } catch (e: Exception) {
                 transfer = null
                 notice = "下载失败: ${e.message}"
+            }
+        }
+    }
+
+    /** 批量下载选中文件 */
+    fun downloadSelected(ctx: Context) {
+        val targets = files.filter { selection.contains(it.id) }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            var done = 0
+            try {
+                val appCtx = ctx.applicationContext
+                for ((idx, f) in targets.withIndex()) {
+                    downloadOne(appCtx, f, "[${idx + 1}/${targets.size}] ")
+                    done++
+                }
+                transfer = null
+                notice = "批量下载完成 ($done/${targets.size})，已保存到下载目录"
+            } catch (e: UnauthorizedException) {
+                transfer = null
+                onUnauthorized()
+            } catch (e: Exception) {
+                transfer = null
+                notice = "批量下载中断，已完成 $done/${targets.size}: ${e.message}"
+            } finally {
+                clearSelection()
+            }
+        }
+    }
+
+    private suspend fun downloadOne(appCtx: Context, f: FileItem, prefix: String) {
+        val total = f.totalChunks.takeIf { it > 0 }
+            ?: ((f.size + 32L * 1024 * 1024 - 1) / (32L * 1024 * 1024)).toInt().coerceAtLeast(1)
+        transfer = Transfer("$prefix 下载 ${f.name}", 0f, "准备…")
+        openDownloadOutput(appCtx, f.name, f.mime).use { os ->
+            for (i in 0 until total) {
+                transfer = Transfer("$prefix 下载 ${f.name}", i.toFloat() / total, "正在下载分片 ${i + 1}/$total")
+                os.write(api.downloadChunk(f.sha256, i))
             }
         }
     }
