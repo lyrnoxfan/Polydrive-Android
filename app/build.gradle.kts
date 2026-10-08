@@ -26,13 +26,17 @@ android {
     }
 
     // 固定 debug 签名：VM 更换会导致默认 ~/.android/debug.keystore 丢失，
-    // 曾在 Blog 项目出现签名对不上的事故。所有构建必须用这把 key，保证后续版本都能直接覆盖安装。
+    // 曾在 Blog 项目出现签名对不上的事故。本地构建用这把 key，保证后续版本都能直接覆盖安装；
+    // CI 上没有这把 key 时回退默认 debug 签名。
     signingConfigs {
         getByName("debug") {
-            storeFile = file("/home/hatch/workspace/apk-build/lyrnox-debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val ks = file("/home/hatch/workspace/apk-build/lyrnox-debug.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
