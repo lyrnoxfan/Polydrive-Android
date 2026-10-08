@@ -18,9 +18,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # runner 自带 Android SDK（ANDROID_SDK_ROOT 已预设），无需 setup-android
+      # （android-actions/setup-android@v3 会因安装已下架的 tools 包而失败）
       - name: Build debug APK
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
 
