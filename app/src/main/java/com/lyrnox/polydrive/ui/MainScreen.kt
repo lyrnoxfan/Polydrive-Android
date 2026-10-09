@@ -40,11 +40,13 @@ fun MainScreen(api: Api, onUnauthorized: () -> Unit) {
     var preview by remember { mutableStateOf<FileItem?>(null) }
     val driveVm: DriveViewModel = viewModel(factory = remember(api) { DriveVMFactory(api) })
     val beVm: BackendsViewModel = viewModel(factory = remember(api) { BeVMFactory(api) })
+    val tasksVm: TasksViewModel = viewModel(factory = remember(api) { TasksVMFactory(api) })
 
     val appCtx = LocalContext.current.applicationContext
     LaunchedEffect(api) {
         driveVm.onUnauthorized = onUnauthorized
         beVm.onUnauthorized = onUnauthorized
+        tasksVm.onUnauthorized = onUnauthorized
         driveVm.attach(appCtx)
     }
 
@@ -73,11 +75,14 @@ fun MainScreen(api: Api, onUnauthorized: () -> Unit) {
                 ) {
                     SegButton("文件", tab == 0, Modifier.weight(1f)) { tab = 0 }
                     SegButton("存储后端", tab == 1, Modifier.weight(1f)) { tab = 1 }
+                    SegButton("备份任务", tab == 2, Modifier.weight(1f)) { tab = 2 }
                 }
                 if (tab == 0) {
                     FilesPane(driveVm, onPreview = { preview = it })
-                } else {
+                } else if (tab == 1) {
                     BackendsPane(beVm)
+                } else {
+                    TasksPane(tasksVm)
                 }
             }
         }

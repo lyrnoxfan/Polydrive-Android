@@ -168,6 +168,39 @@ class Api(baseUrl: String) {
         return call("POST", "/api/backup", body).optInt("queued")
     }
 
+    data class BackupTask(
+        val sha256: String,
+        val name: String,
+        val status: String,
+        val detail: String,
+        val updatedAt: Long,
+    )
+
+    suspend fun backupTasks(): List<BackupTask> {
+        val j = call("GET", "/api/backup/status")
+        val out = mutableListOf<BackupTask>()
+        val arr: JSONArray = j.optJSONArray("jobs") ?: return out
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out += BackupTask(
+                sha256 = o.optString("sha256"),
+                name = o.optString("name").ifEmpty { o.optString("sha256").take(12) },
+                status = o.optString("status"),
+                detail = o.optString("detail"),
+                updatedAt = o.optLong("updated_at"),
+            )
+        }
+        return out
+    }
+
+    suspend fun backupCancel(sha256: String) {
+        call("POST", "/api/backup/cancel", JSONObject().put("sha256", sha256))
+    }
+
+    suspend fun backupClearDone() {
+        call("POST", "/api/backup/tasks/clear")
+    }
+
     // ---------- 后端管理 ----------
     suspend fun backends(): List<Backend> {
         val j = call("GET", "/api/backends")
