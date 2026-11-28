@@ -16,7 +16,10 @@ android {
         // 注意: 密码直接 baked 进 APK（用户明确要求免登录）。
         // APK 和本仓库必须保持私有，不得公开或转发。
         buildConfigField("String", "PD_SERVER", "\"https://polydrive.lyrnox.com\"")
-        buildConfigField("String", "PD_PASSWORD", "\"REDACTED\"")
+        // 口令不硬编码：构建期从环境变量/BuildConfig 注入（PD_PASSWORD）
+        val pdPassword = (System.getenv("PD_PASSWORD")
+            ?: project.findProperty("PD_PASSWORD") as String? ?: "")
+        buildConfigField("String", "PD_PASSWORD", "\"" + pdPassword + "\"")
     }
 
     buildTypes {
