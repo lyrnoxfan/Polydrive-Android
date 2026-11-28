@@ -83,3 +83,11 @@ Polydrive-Android/
 - 本仓库为私有项目，未附带开源许可证文件，版权归作者所有。
 - 服务端为基于 Cloudflare Worker 的 polydrive（服务端仓库：<https://github.com/xxxooooxxx/polydrive>）。
 - 感谢 Jetpack Compose、OkHttp、Coil、Media3 等优秀开源项目。
+
+## 构建
+
+登录口令不再硬编码在仓库中。构建时通过环境变量 `PD_PASSWORD`（或 Gradle 属性 `-PPD_PASSWORD=`）注入，经 `BuildConfig.PD_PASSWORD` 读取：
+
+```bash
+PD_PASSWORD=你的口令 ./gradlew assembleRelease
+```
