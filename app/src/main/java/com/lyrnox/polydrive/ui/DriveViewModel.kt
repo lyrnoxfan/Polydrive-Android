@@ -228,8 +228,11 @@ class DriveViewModel(val api: Api) : ViewModel() {
     }
 
     private suspend fun downloadOne(appCtx: Context, f: FileItem, prefix: String) {
+        // 服务端 CHUNK_SIZE 为 16MB（见 worker 的 CHUNK_SIZE 常量）。仅有分片数缺失时才回退估算，
+        // 估算必须与服务端一致，否则会把分片数算少，导致大文件下载被截断。
+        val chunkBytes = 16L * 1024 * 1024
         val total = f.totalChunks.takeIf { it > 0 }
-            ?: ((f.size + 32L * 1024 * 1024 - 1) / (32L * 1024 * 1024)).toInt().coerceAtLeast(1)
+            ?: ((f.size + chunkBytes - 1) / chunkBytes).toInt().coerceAtLeast(1)
         transfer = Transfer("$prefix 下载 ${f.name}", 0f, "准备…")
         openDownloadOutput(appCtx, f.name, f.mime).use { os ->
             for (i in 0 until total) {

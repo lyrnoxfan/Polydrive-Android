@@ -49,22 +49,36 @@ suspend fun sha256OfUri(
 
 /** 从 uri 的 offset 处读取 len 字节 */
 fun readChunk(ctx: Context, uri: Uri, offset: Long, len: Int): ByteArray {
-    ctx.contentResolver.openInputStream(uri)!!.use { ins ->
+    val ins = ctx.contentResolver.openInputStream(uri)
+        ?: throw java.io.IOException("无法打开文件流")
+    return ins.use {
+        val discard = ByteArray(8192)
         var toSkip = offset
         while (toSkip > 0) {
-            val s = ins.skip(toSkip)
-            if (s <= 0) break
-            toSkip -= s
+            val s = it.skip(toSkip)
+            if (s > 0) {
+                toSkip -= s
+            } else {
+                // 某些 ContentProvider 的 skip 会返回 0（并非 EOF），退化成读取丢弃，
+                // 否则会从错误偏移开始读，导致上传的分片错位/内容损坏。
+                val n = it.read(discard, 0, minOf(discard.size.toLong(), toSkip).toInt())
+                if (n < 0) break
+                toSkip -= n
+            }
         }
         val out = ByteArrayOutputStream(len)
         val buf = ByteArray(8192)
         var remaining = len
         while (remaining > 0) {
-            val n = ins.read(buf, 0, minOf(buf.size, remaining))
+            val n = it.read(buf, 0, minOf(buf.size, remaining))
             if (n < 0) break
             out.write(buf, 0, n)
             remaining -= n
         }
-        return out.toByteArray()
+        val bytes = out.toByteArray()
+        if (bytes.size != len) {
+            throw java.io.IOException("分片读取不完整：期望 $len 字节，实际 ${bytes.size}")
+        }
+        bytes
     }
 }

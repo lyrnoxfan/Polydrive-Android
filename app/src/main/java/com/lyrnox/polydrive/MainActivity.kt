@@ -38,6 +38,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PolydriveTheme {
+                // 复用同一个 Api 实例（同一个 CookieJar）：MainScreen 里的 ViewModel 会随
+                // Activity 的 ViewModelStore 保留，若每次重试都新建 Api，重登后 ViewModel 仍旧
+                // 抓着旧 Api（旧会话），导致 401 后「重试」永远拿不到新会话。复用同一实例即可。
+                val apiClient = remember { Api(BuildConfig.PD_SERVER) }
                 var api by remember { mutableStateOf<Api?>(null) }
                 var err by remember { mutableStateOf<String?>(null) }
                 var attempt by remember { mutableIntStateOf(0) }
@@ -46,10 +50,8 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(attempt) {
                     err = null
                     try {
-                        val a = withContext(Dispatchers.IO) {
-                            Api(BuildConfig.PD_SERVER).also { it.login(BuildConfig.PD_PASSWORD) }
-                        }
-                        api = a
+                        withContext(Dispatchers.IO) { apiClient.login(BuildConfig.PD_PASSWORD) }
+                        api = apiClient
                     } catch (e: Exception) {
                         err = "连接失败: ${e.message}"
                     }
